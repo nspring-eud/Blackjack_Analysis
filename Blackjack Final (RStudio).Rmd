@@ -1,0 +1,151 @@
+---
+title: "Final"
+author: "Nathaniel Springer"
+date: "2025-11-29"
+output: word_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+# Libraries
+
+```{r, message=FALSE}
+library(readr)
+library(dplyr)
+library(ggformula)
+library(moderndive)
+```
+# Copy Paste Refernece
+```{r}
+
+```
+# Load 
+```{r}
+df = read_csv("blkjckhands.csv")
+```
+# Basic showing of data information
+```{r}
+head(df)
+names(df)
+```
+# Distributions of win loss bust between the different players
+# Begin "exploring graphically", analysis on winloss
+```{r}
+df %>%
+  gf_bar( ~ PlayerNo, fill =~ winloss, position = position_dodge()) %>%
+  gf_labs(title = "Players lose win and push similiarily")
+```
+# Win rate of the player based on dealers up card
+Mutation, Win column boolean, true for every win. This just lets us pass the new column and the code will interpret it as the explicit wins (as the normal winloss as 3 options, "push", "loss", "win".)
+```{r}
+df %>%
+  mutate(playerWinBoolean = winloss == "Win") %>%
+  group_by(dealcard1) %>%
+  summarise(winRateDealerUp = mean(playerWinBoolean)) %>%
+  gf_col(winRateDealerUp ~ factor(dealcard1)) %>%
+  gf_labs(x = "Dealer Up Card", y = "Player Win Percentage", title = "Players win with dealer card 4,5,6 a lot")
+```
+# The player wins a lot whenever dealer shows 4 5 and 6, why?
+```{r}
+df %>%
+  group_by(dealcard1) %>%
+  summarise(dlrBustFromCard1 = mean(dlbustbeat == "Bust")) %>%
+  gf_col(dlrBustFromCard1 ~ factor(dealcard1)) %>%
+  gf_labs(x = "Dealer Up Card", y = "Dealer Bust Percentage", title = "Dealer tends to bust on 4, 5, 6. \n Explains players winning on those cards.")
+
+```
+# Win rate of player based on player first card
+```{r}
+df %>%
+  mutate(playerWinBoolean = winloss == "Win") %>%
+  group_by(card1) %>%
+  summarise(winRatePLyrCard1 = mean(playerWinBoolean)) %>%
+  gf_col(winRatePLyrCard1 ~ factor(card1)) %>%
+  gf_labs(x = "Player Card One", y = "Player Win Percentage")
+
+```
+# End graphical analysis
+# Start numerical analysis.
+Grouping by winloss gives us easy access to analyzing basic relations. Oddly enough we see that having a higher card count on average doesnt mean the player will win more on average.We also see that the house has a pretty good edge over players, wiht players winning on average 42% of the time. This oes line up with our previous graphs (in particular the first one)
+```{r}
+df %>%
+  group_by(winloss) %>%
+  summarize(avg_player_total = mean(sumofcards),
+  win_rate = n() / nrow(df))
+
+
+```
+# End numerical start subset
+I am using this subset because 4 5 and 6 are traditionally known as "bust" cards for dealer up card. This was reinforced in an earlier graph where we saw how often they bust and lose on these up cards.
+```{r}
+weak_dealer_cards = df %>%
+  filter(dealcard1 %in% c(4,5,6))
+```
+We are using the data set to compare the win loss and push between the two data sets with respect to player sum of cards. Based on the below we see that players tend to have a lower sum of cards at all times whenever the dealers up card is 4 5 6. We also see the quartiles greatly widen out which means there is a lot more deviance (which is likely due to players knowing that 4 5 6 leads to a bad state for the dealers.)
+```{r}
+weak_dealer_cards %>%
+  gf_boxplot(sumofcards ~ winloss) %>%
+  gf_labs(title = "Weak Dealer Card Distribution", x = "Win Loss Push", y = "Sum Of Player Cards")
+
+df %>%
+  gf_boxplot(sumofcards ~ winloss) %>%
+  gf_labs(title = "Entire Data Frame", x = "Win Loss Push", y = "Sum Of Player Cards")
+
+```
+# End subset start regression model
+R studio gets super unhappy whenever I try to make this a point and for me to get an lm, assuming its because of the df size or something im not aware of. 
+```{r}
+df %>%
+  gf_boxplot(sumofcards ~ dealcard1) %>%
+  gf_labs(title = "Players settle with lower sum of cards when  \n 2 <= dealcard1 <= 6", x = "Dealer Up Card", y = "Sum of Player Cards") %>%
+  gf_smooth()
+
+```
+# ACtual lm model
+
+```{r}
+dealer_model = lm(sumofcards ~ dealcard1, data = df)
+summary(dealer_model)
+
+```
+We can interpret this as, "For every increase of the dealers up card we expect the final sum of players card to increase by about .48." This makes sense in a gameplay perspective, as the player would need a higher card sum in order to beat a dealer with a higher up card.
+$$\hat{Sum Of Player Cards} = 15.45 + .48(dealercard1)$$
+# Confidence interval 
+Our non zero and above 0 confidence interval shows a statistically significant and positive assocaition between dealers up card and players final sum of carsd.
+```{r}
+get_regression_table(dealer_model)
+
+```
+We can interpret the summary as, "For every point increase in dealersum we expect the player sum to lower by .09". Based on the confidence interval its statstically significant and anegative association.  This makes sense because players wont intially know the dealer final sum so decisions will be based on the first card shown (cards after will increase variance)
+```{r}
+model2 = lm(sumofcards ~ sumofdeal, data = df)
+summary(model2)
+get_regression_table(model2)
+
+```
+# This will take a bit to load.
+```{r}
+df %>%
+  gf_point(sumofcards ~ sumofdeal) %>%
+  gf_lm() %>%
+  gf_labs(title = "Very mild and negative association between \n dealer sum and player sum", x = "Dealer Sum", y = "Player Sum")
+
+```
+# CI for both
+Interpretation: r^2 should be fine to interpret these. They are both pretty simple and nothing crazy is going on and they share a variable. Dealer_model is the better one (meaning that the dealer up card explains the change in player sum more so than the dealer final sum (which makes sense)).
+```{r}
+get_regression_table(dealer_model)
+get_regression_table(model2)
+
+```
+# Conclusion 
+Based on the graphs and different statistical analyses of our data frame up until this point we observed that dealercard1 has a very clear influence on whether the player wins or not. In this same avenue, we learned that the different cards a dealer shows first has a direct influence on the player winning and their actions. For instance we learned that dealer cards 4,5,6 are weak for the dealer. An interesting thing that someone could do is learn how to maximize money earnings for each state of the dealer. For instance should we double eveyrtime that a dealer shows a 5? Or should we double on a 5 with only certain cards? You could use machine learning for this, some sort of TD learning to see the values of each state. Another interesting variable we could have analyzed was pairs and their value.
+
+
+
+
+
